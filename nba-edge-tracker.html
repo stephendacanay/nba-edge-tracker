@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NBA Edge Tracker</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f6f3;--card:#fff;--tx:#1b1b1a;--mu:#6b6b66;--bd:#e0e0da;--ac:#c8501e;--gd:#1a7f4b;--rd:#c0392b;--wn:#b7791f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#141413;--card:#1e1e1c;--tx:#ececE8;--mu:#9a9a92;--bd:#34342f;--ac:#ef7b4a;--gd:#4cc38a;--rd:#ef6b5b;--wn:#e5b25d}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#141413;--card:#1e1e1c;--tx:#ececE8;--mu:#9a9a92;--bd:#34342f;--ac:#ef7b4a;--gd:#4cc38a;--rd:#ef6b5b;--wn:#e5b25d}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+main{max-width:900px;margin:0 auto}
+h1{font-size:22px;margin:0 0 2px}h2{font-size:15px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.05em;color:var(--mu)}
+.sub{color:var(--mu);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{border:1px solid var(--bd);border-radius:10px;padding:10px}.stat b{display:block;font-size:20px}.stat span{font-size:12px;color:var(--mu)}
+label{display:block;font-size:12px;color:var(--mu);margin-bottom:3px}
+input,select{width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+button{padding:8px 14px;border:0;border-radius:8px;background:var(--ac);color:#fff;font:inherit;cursor:pointer}
+button.g{background:transparent;color:var(--mu);border:1px solid var(--bd);padding:4px 8px;font-size:12px}
+.pos{color:var(--gd)}.neg{color:var(--rd)}
+.alert{padding:10px;border-radius:8px;margin-bottom:10px;border:1px solid var(--wn);color:var(--wn)}
+.alert.bad{border-color:var(--rd);color:var(--rd)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd)}th{color:var(--mu);font-weight:500}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>div{flex:1;min-width:110px}
+small{color:var(--mu)}
+</style></head><body><main>
+<h1>NBA Edge Tracker</h1>
+<p class="sub">Log bets, measure closing line value, and stay inside your bankroll rules.</p>
+
+<div class="card"><h2>Bankroll rules</h2>
+<div class="row">
+<div><label>Starting bankroll (₱)</label><input id="start" type="number" min="0" value="50000"></div>
+<div><label>Unit size (% of calibrated bankroll)</label><input id="upct" type="number" min="0.5" max="3" step="0.1" value="1"></div>
+<div><label>Daily exposure cap (%)</label><input id="cap" type="number" min="1" max="20" step="0.5" value="5"></div>
+<div><button id="recal">Recalibrate unit</button></div></div>
+<p><small id="unitInfo"></small></p><div id="alerts"></div></div>
+
+<div class="card"><h2>Performance</h2><div class="grid" id="stats"></div>
+<p><small>Break-even at 1.91 odds is about 52.4%. CLV is the average gap between the implied probability at close and at your price; positive means you beat the market.</small></p></div>
+
+<div class="card"><h2>Log a bet</h2>
+<div class="row">
+<div><label>Date</label><input id="date" type="date"></div>
+<div><label>Market</label><select id="mkt"><option>Player prop</option><option>Team total</option><option>1H / 1Q line</option><option>Spread</option><option>Total</option><option>Moneyline</option></select></div>
+<div style="flex:2;min-width:180px"><label>Bet (e.g. Jokic O 11.5 reb)</label><input id="desc" type="text"></div></div>
+<div class="row" style="margin-top:8px">
+<div><label>Odds taken (decimal)</label><input id="odds" type="number" step="0.01" min="1.01" placeholder="1.91"></div>
+<div><label>Closing odds (decimal)</label><input id="close" type="number" step="0.01" min="1.01" placeholder="1.80"></div>
+<div><label>Stake (units)</label><input id="stake" type="number" step="0.25" value="1"></div>
+<div><label>Result</label><select id="res"><option value="pending">Pending</option><option value="win">Win</option><option value="loss">Loss</option><option value="push">Push</option></select></div>
+<div><button id="add">Add bet</button></div></div>
+<p id="err" class="neg"></p></div>
+
+<div class="card"><h2>Bet history</h2><div class="scroll"><table><thead><tr><th>Date</th><th>Market</th><th>Bet</th><th>Odds</th><th>Close</th><th>CLV</th><th>Units</th><th>Result</th><th>P/L</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<p><small id="empty"></small></p></div>
+
+<div class="card"><h2>Pre-bet checklist</h2>
+<div id="chk"></div></div>
+</main>
+<script>
+var S={start:50000,base:50000,upct:1,cap:5,bets:[]};
+function load(){try{var r=localStorage.getItem("nbaedge");if(r){S=Object.assign(S,JSON.parse(r))}}catch(e){}}
+function save(){try{localStorage.setItem("nbaedge",JSON.stringify(S))}catch(e){}}
+function $(i){return document.getElementById(i)}
+function dec(a){return a}
+function imp(a){return 1/dec(a)}
+function unitVal(){return S.base*S.upct/100}
+function pl(b){if(b.res==="win")return b.stake*(dec(b.odds)-1);if(b.res==="loss")return -b.stake;return 0}
+function peso(n){return (n<0?"-":"")+"₱"+Math.abs(Math.round(n)).toLocaleString()}
+function clv(b){return b.close?(imp(b.close)-imp(b.odds))*100:null}
+function bankroll(){var u=unitVal(),t=0;S.bets.forEach(function(b){t+=pl(b)*u});return S.start+t}
+function render(){
+ var u=unitVal(),br=bankroll();
+ $("start").value=S.start;$("upct").value=S.upct;$("cap").value=S.cap;
+ $("unitInfo").textContent="1 unit = "+peso(u)+" (based on "+peso(S.base)+"). Current bankroll: "+peso(br)+".";
+ var al="",dev=(br-S.base)/S.base*100;
+ if(Math.abs(dev)>=20)al+='<div class="alert">Bankroll is '+dev.toFixed(0)+'% from your calibration point. Time to recalibrate your unit size (between slates, not mid-slate).</div>';
+ var today=$("date").value,ex=0;
+ S.bets.forEach(function(b){if(b.date===today)ex+=b.stake*u});
+ var exPct=ex/br*100;
+ if(exPct>S.cap)al+='<div class="alert bad">Exposure on '+today+' is '+exPct.toFixed(1)+'% of bankroll, over your '+S.cap+'% daily cap.</div>';
+ else if(today)al+='<small>Exposure on '+today+': '+exPct.toFixed(1)+'% of '+S.cap+'% cap.</small>';
+ $("alerts").innerHTML=al;
+ var set=S.bets.filter(function(b){return b.res==="win"||b.res==="loss"||b.res==="push"});
+ var w=set.filter(function(b){return b.res==="win"}).length,l=set.filter(function(b){return b.res==="loss"}).length;
+ var staked=set.reduce(function(a,b){return a+b.stake},0),prof=set.reduce(function(a,b){return a+pl(b)},0);
+ var cl=S.bets.map(clv).filter(function(x){return x!==null}),avg=cl.length?cl.reduce(function(a,b){return a+b},0)/cl.length:null;
+ var wr=w+l?w/(w+l)*100:null;
+ function st(v,l2,c){return '<div class="stat"><b class="'+(c||"")+'">'+v+'</b><span>'+l2+'</span></div>'}
+ $("stats").innerHTML=st(peso(br),"Bankroll")+st(w+"-"+l+(set.length-w-l?"-"+(set.length-w-l):""),"Record (W-L-P)")+
+  st(wr===null?"-":wr.toFixed(1)+"%","Win rate (BE 52.4%)",wr===null?"":wr>=52.38?"pos":"neg")+
+  st(prof.toFixed(2)+"u","Profit",prof>=0?"pos":"neg")+
+  st(staked?(prof/staked*100).toFixed(1)+"%":"-","ROI",prof>=0?"pos":"neg")+
+  st(avg===null?"-":(avg>0?"+":"")+avg.toFixed(2)+" pts","Avg CLV ("+cl.length+" bets)",avg===null?"":avg>0?"pos":"neg");
+ var h="";
+ S.bets.slice().reverse().forEach(function(b){var c=clv(b),p=pl(b);
+  h+="<tr><td>"+b.date+"</td><td>"+b.mkt+"</td><td>"+esc(b.desc)+"</td><td>"+b.odds.toFixed(2)+"</td><td>"+(b.close?b.close.toFixed(2):"-")+"</td><td class='"+(c>0?"pos":c<0?"neg":"")+"'>"+(c===null?"-":(c>0?"+":"")+c.toFixed(1))+"</td><td>"+b.stake+"</td><td><select data-id='"+b.id+"'>"+["pending","win","loss","push"].map(function(r){return "<option"+(r===b.res?" selected":"")+">"+r+"</option>"}).join("")+"</select></td><td class='"+(p>0?"pos":p<0?"neg":"")+"'>"+p.toFixed(2)+"u</td><td><button class='g' data-del='"+b.id+"'>x</button></td></tr>"});
+ $("rows").innerHTML=h;$("empty").textContent=S.bets.length?"":"No bets logged yet.";
+ Array.prototype.forEach.call(document.querySelectorAll("select[data-id]"),function(s){s.onchange=function(){upd(+s.dataset.id,s.value)}});
+ Array.prototype.forEach.call(document.querySelectorAll("button[data-del]"),function(b){b.onclick=function(){S.bets=S.bets.filter(function(x){return x.id!==+b.dataset.del});save();render()}});
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function upd(id,v){S.bets.forEach(function(b){if(b.id===id)b.res=v});save();render()}
+$("add").onclick=function(){
+ var o=parseFloat($("odds").value),c=parseFloat($("close").value),s=parseFloat($("stake").value);
+ if(!(o>1)){$("err").textContent="Enter valid decimal odds above 1.00 (e.g. 1.91 or 2.50).";return}
+ if(!(s>0)){$("err").textContent="Stake must be above 0.";return}
+ if(s>S.upct*2){} $("err").textContent="";
+ S.bets.push({id:Date.now(),date:$("date").value,mkt:$("mkt").value,desc:$("desc").value||"-",odds:o,close:isNaN(c)||c<=1?null:c,stake:s,res:$("res").value});
+ $("desc").value="";$("odds").value="";$("close").value="";save();render()};
+["start","upct","cap"].forEach(function(i){$(i).onchange=function(){S.start=parseFloat($("start").value)||0;S.upct=parseFloat($("upct").value)||1;S.cap=parseFloat($("cap").value)||5;if(!S.bets.length)S.base=S.start;save();render()}});
+$("recal").onclick=function(){S.base=bankroll();save();render()};
+$("date").onchange=render;
+var items=["Checked official injury report and beat reporters (shootaround and 30-60 min pre-tip)","Compared at least 3 sportsbooks for the best price","Looked at rest spots: back-to-back, 3 games in 4 nights, altitude","Used pace and ratings, not points per game","Stake is 1u (max 2u with a proven edge)","Tonight exposure is under the daily cap"];
+$("chk").innerHTML=items.map(function(t,i){return '<label style="display:flex;gap:8px;color:var(--tx);font-size:14px"><input type="checkbox" style="width:auto"> '+t+'</label>'}).join("");
+load();$("date").value=new Date().toISOString().slice(0,10);render();
+</script></body></html>
